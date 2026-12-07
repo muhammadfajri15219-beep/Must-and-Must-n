@@ -1,4 +1,4 @@
-// Lifelike Neural Native Speaker Audio Engine (Static MP3 CDN for Vercel + Web Speech fallback for custom text)
+// Lifelike Neural Native Speaker Audio Engine (Vite-bundled MP3s for Vercel + Web Speech fallback for custom text)
 import { AUDIO_MANIFEST } from '../data/audioManifest';
 
 export type EnglishAccent = 'en-US' | 'en-GB';
@@ -6,7 +6,9 @@ export type EnglishAccent = 'en-US' | 'en-GB';
 let cachedVoices: SpeechSynthesisVoice[] = [];
 let initialized = false;
 let pendingSpeakTimeout: number | null = null;
-let activeAudio: HTMLAudioElement | null = null;
+let sharedAudio: HTMLAudioElement | null = null;
+let audioUnlocked = false;
+let currentPlaySeq = 0;
 let activeEndCallback: (() => void) | null = null;
 
 const PREFERRED_VOICES: Record<EnglishAccent, string[]> = {
@@ -15,20 +17,78 @@ const PREFERRED_VOICES: Record<EnglishAccent, string[]> = {
     'Microsoft Aria Online (Natural)',
     'Microsoft Jenny Online (Natural)',
     'Microsoft Guy Online (Natural)',
+    'Microsoft Ana Online (Natural)',
     'Samantha',
+    'Ava',
+    'Allison',
     'Alex',
-    'Aaron',
   ],
   'en-GB': [
     'Google UK English Female',
     'Google UK English Male',
     'Microsoft Libby Online (Natural)',
     'Microsoft Sonia Online (Natural)',
+    'Microsoft Ryan Online (Natural)',
     'Daniel',
     'Kate',
     'Serena',
   ],
 };
+
+const ROBOTIC_VOICE_BLOCKLIST = [
+  'espeak',
+  'festival',
+  'fred',
+  'albert',
+  'bad news',
+  'bahh',
+  'bells',
+  'boing',
+  'bubbles',
+  'cellos',
+  'deranged',
+  'good news',
+  'hysterical',
+  'pipe organ',
+  'trinoids',
+  'whisper',
+  'zarvox',
+];
+
+function getSharedAudio(): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!sharedAudio) {
+    sharedAudio = new Audio();
+    sharedAudio.preload = 'auto';
+  }
+  return sharedAudio;
+}
+
+function unlockSharedAudio(): void {
+  if (audioUnlocked || typeof window === 'undefined') return;
+  const el = getSharedAudio();
+  if (!el) return;
+  audioUnlocked = true;
+  // Silent tiny WAV unlock on first user interaction so auto-read timers work on Vercel/Safari/Chrome
+  try {
+    el.muted = true;
+    el.src =
+      'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+    const p = el.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        el.pause();
+        el.muted = false;
+      }).catch(() => {
+        el.muted = false;
+      });
+    } else {
+      el.muted = false;
+    }
+  } catch {
+    el.muted = false;
+  }
+}
 
 function refreshVoices(): SpeechSynthesisVoice[] {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
@@ -40,16 +100,27 @@ function refreshVoices(): SpeechSynthesisVoice[] {
 }
 
 export function initNativeSpeech(): void {
-  if (initialized || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  if (initialized || typeof window === 'undefined') return;
   initialized = true;
-  refreshVoices();
-  window.speechSynthesis.addEventListener('voiceschanged', () => {
+
+  const handleGesture = () => {
+    unlockSharedAudio();
+  };
+  window.addEventListener('pointerdown', handleGesture, { once: true, passive: true });
+  window.addEventListener('keydown', handleGesture, { once: true, passive: true });
+
+  if ('speechSynthesis' in window) {
     refreshVoices();
-  });
+    window.speechSynthesis.addEventListener('voiceschanged', () => {
+      refreshVoices();
+    });
+  }
 }
 
 export function pickNativeEnglishVoice(accent: EnglishAccent = 'en-US'): SpeechSynthesisVoice | null {
-  const voices = refreshVoices();
+  const voices = refreshVoices().filter(
+    (v) => !ROBOTIC_VOICE_BLOCKLIST.some((bad) => v.name.toLowerCase().includes(bad))
+  );
   if (voices.length === 0) return null;
 
   const preferredList = PREFERRED_VOICES[accent];
@@ -57,6 +128,13 @@ export function pickNativeEnglishVoice(accent: EnglishAccent = 'en-US'): SpeechS
     const exact = voices.find((v) => v.name.includes(name));
     if (exact) return exact;
   }
+
+  const naturalOnline = voices.find(
+    (v) =>
+      v.lang.toLowerCase().startsWith(accent.toLowerCase()) &&
+      (v.name.toLowerCase().includes('natural') || v.name.toLowerCase().includes('neural'))
+  );
+  if (naturalOnline) return naturalOnline;
 
   const localeMatch = voices.find((v) => v.lang.toLowerCase() === accent.toLowerCase());
   if (localeMatch) return localeMatch;
@@ -66,24 +144,31 @@ export function pickNativeEnglishVoice(accent: EnglishAccent = 'en-US'): SpeechS
 }
 
 export function stopNativeSpeech(): void {
+  currentPlaySeq += 1;
+
   if (pendingSpeakTimeout !== null) {
     window.clearTimeout(pendingSpeakTimeout);
     pendingSpeakTimeout = null;
   }
-  if (activeAudio) {
+
+  if (sharedAudio) {
     try {
-      activeAudio.pause();
-      activeAudio.currentTime = 0;
+      sharedAudio.onplay = null;
+      sharedAudio.onended = null;
+      sharedAudio.onerror = null;
+      sharedAudio.pause();
+      sharedAudio.currentTime = 0;
     } catch {
-      // Ignore audio cleanup errors
+      // Ignore cleanup errors
     }
-    activeAudio = null;
   }
+
   if (activeEndCallback) {
     const cb = activeEndCallback;
     activeEndCallback = null;
     cb();
   }
+
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
@@ -93,6 +178,7 @@ function speakViaBrowserFallback(
   text: string,
   accent: EnglishAccent,
   rate: number,
+  seq: number,
   onStart?: () => void,
   onEnd?: () => void
 ): boolean {
@@ -115,12 +201,19 @@ function speakViaBrowserFallback(
     utterance.lang = voice.lang;
   }
 
-  utterance.onstart = () => onStart?.();
-  utterance.onend = () => onEnd?.();
-  utterance.onerror = () => onEnd?.();
+  utterance.onstart = () => {
+    if (seq === currentPlaySeq) onStart?.();
+  };
+  utterance.onend = () => {
+    if (seq === currentPlaySeq) onEnd?.();
+  };
+  utterance.onerror = () => {
+    if (seq === currentPlaySeq) onEnd?.();
+  };
 
   pendingSpeakTimeout = window.setTimeout(() => {
     pendingSpeakTimeout = null;
+    if (seq !== currentPlaySeq) return;
     try {
       if (window.speechSynthesis.paused) {
         window.speechSynthesis.resume();
@@ -152,55 +245,65 @@ export function speakNativeEnglish(
   }
 
   stopNativeSpeech();
+  const seq = currentPlaySeq;
 
-  // Prefer static studio-quality neural TTS MP3 from Vercel CDN / /public/audio/
+  // Prefer Vite-bundled studio-quality neural TTS MP3
   const accentMap = AUDIO_MANIFEST[accent] ?? AUDIO_MANIFEST['en-US'];
   const staticUrl = accentMap[cleanText] ?? AUDIO_MANIFEST['en-US'][cleanText];
 
   if (staticUrl) {
-    try {
-      const audio = new Audio(staticUrl);
-      audio.preload = 'auto';
-      activeAudio = audio;
-      activeEndCallback = onEnd ?? null;
+    const audio = getSharedAudio();
+    if (audio) {
+      try {
+        audio.muted = false;
+        audio.volume = 1.0;
+        activeEndCallback = onEnd ?? null;
 
-      let finished = false;
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        if (activeAudio === audio) {
-          activeAudio = null;
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          if (activeEndCallback === onEnd) {
+            activeEndCallback = null;
+          }
+          if (seq === currentPlaySeq) {
+            onEnd?.();
+          }
+        };
+
+        audio.onplay = () => {
+          if (seq === currentPlaySeq) onStart?.();
+        };
+        audio.onended = finish;
+        audio.onerror = () => {
+          if (seq !== currentPlaySeq) return;
+          finish();
+        };
+
+        audio.src = staticUrl;
+        onStart?.();
+
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch((err: unknown) => {
+            if (seq !== currentPlaySeq) return;
+            const errName = err instanceof Error ? err.name : '';
+            // Never fall back to robotic OS speech if play was interrupted or autoplay-gated
+            if (errName === 'AbortError' || errName === 'NotAllowedError') {
+              finish();
+              return;
+            }
+            finish();
+          });
         }
-        if (activeEndCallback === onEnd) {
-          activeEndCallback = null;
-        }
+        return true;
+      } catch {
         onEnd?.();
-      };
-
-      audio.onplay = () => onStart?.();
-      audio.onended = finish;
-      audio.onerror = () => {
-        if (activeAudio === audio) activeAudio = null;
-        activeEndCallback = null;
-        // Fallback smoothly if an audio clip fails to load
-        speakViaBrowserFallback(cleanText, accent, rate, onStart, onEnd);
-      };
-
-      onStart?.();
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          if (activeAudio === audio) activeAudio = null;
-          activeEndCallback = null;
-          speakViaBrowserFallback(cleanText, accent, rate, onStart, onEnd);
-        });
+        return false;
       }
-      return true;
-    } catch {
-      return speakViaBrowserFallback(cleanText, accent, rate, onStart, onEnd);
     }
   }
 
-  // Fallback for student-typed custom sentences (e.g., Activity 8 & 9 custom writing)
-  return speakViaBrowserFallback(cleanText, accent, rate, onStart, onEnd);
+  // Only use browser speech fallback for student-typed custom sentences (Activity 8 & 9 free writing)
+  return speakViaBrowserFallback(cleanText, accent, rate, seq, onStart, onEnd);
 }

@@ -445,8 +445,8 @@ export const ACTIVITY_8_SIGNS: TrafficSignPrompt[] = [
     expectedModal: "mustn't",
     starterOptions: [
       "We mustn't enter this street.",
-      "We mustn't drive past this sign.",
-      'We must find another route.',
+      "We mustn't enter this road.",
+      "We mustn't enter or cross this road.",
     ],
   },
   {
