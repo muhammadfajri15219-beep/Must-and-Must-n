@@ -1,0 +1,10 @@
+node_modules
+dist
+build
+.playwright-cli
+.aistudio
+scripts
+*.log
+.env
+.env.local
+.env.*.local

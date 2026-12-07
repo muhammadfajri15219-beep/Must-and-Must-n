@@ -1,0 +1,6 @@
+{
+  "name": "Runner C · Getting Around (PPP English Quest)",
+  "description": "Interactive gamified ESL lesson for Runner C Unit A5 (must and mustn't for obligation and prohibition) built on the PPP teaching method with leaderboards, badges, and progress tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

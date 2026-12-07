@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  .font-mono-nums {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Tactile 3D Depth System */
+.card-3d {
+  box-shadow:
+    0 6px 0 0 #e2e8f0,
+    0 12px 24px -6px rgba(15, 23, 42, 0.08);
+}
+
+.card-3d-dark {
+  box-shadow:
+    0 7px 0 0 #020617,
+    0 16px 32px -8px rgba(2, 6, 23, 0.45);
+}
+
+.btn-3d-primary {
+  box-shadow: 0 4px 0 0 #1d4ed8;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+}
+.btn-3d-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 0 #1d4ed8;
+}
+.btn-3d-primary:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 0 #1d4ed8;
+}
+
+.btn-3d-slate {
+  box-shadow: 0 4px 0 0 #020617;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+}
+.btn-3d-slate:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 0 #020617;
+}
+.btn-3d-slate:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 0 #020617;
+}
+
+.btn-3d-surface {
+  box-shadow: 0 3px 0 0 #cbd5e1;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+}
+.btn-3d-surface:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 0 #cbd5e1;
+}
+.btn-3d-surface:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 0 #cbd5e1;
+}
+
+/* 3D Perspective Flashcard & Road Stage */
+.perspective-1000 {
+  perspective: 1000px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+@keyframes roadScroll {
+  from {
+    transform: translateY(-48px);
+  }
+  to {
+    transform: translateY(0px);
+  }
+}
+
+.road-stripes-animate {
+  animation: roadScroll 0.65s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
